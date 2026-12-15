@@ -79,6 +79,7 @@ Targeting and combat
 - Use abilities on the action bar: One Two Three Four
 - Additional abilities: Q E R F V C X Z ` (backtick) and the Shift combinations Shift+One Shift+Two Shift+Three Shift+Four Shift+Q Shift+E Shift+R Shift+F Shift+V Shift+X Shift+Z Shift+C
 - Keys Five Six Seven Eight Nine Zero and -= are unbound.
+- Action bars 2, 3 and 4 are also visible on screen: when a needed ability has no keyboard binding, move the cursor over its icon and click LB; prefer keyboard bindings when available.
 - Interact with target / talk / loot: RB on the target, NPC, object or corpse. F is an ability key here, not Interact.
 - Stop casting / cancel: Esc
 
