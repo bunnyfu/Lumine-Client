@@ -31,6 +31,11 @@
       "instruction": "Progress through the main storyline",
       "handoff_release_keys": ["W", "A", "S", "D"],
       "process_name": "Spider-Man2.exe"
+    },
+    "wow_en": {
+      "instruction": "Progress through the World of Warcraft main storyline and level up your character",
+      "handoff_release_keys": ["W", "A", "S", "D"],
+      "process_name": "World of Warcraft"
     }
   }
 }

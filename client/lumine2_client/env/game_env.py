@@ -187,7 +187,15 @@ class GeneralGameEnv(gym.Env):
         return (0, 0, 0, 0)
 
     def _crop_frame_to_window(self, frame):
-        if not self.crop_to_window or sys.platform != "win32":
+        if not self.crop_to_window:
+            return frame
+        crop = getattr(desktop, "crop_frame_to_window", None)
+        if crop is not None:
+            try:
+                return crop(frame, self.game_hwnd)
+            except Exception:
+                return frame
+        if sys.platform != "win32":
             return frame
         try:
             import win32gui

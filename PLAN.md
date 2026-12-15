@@ -1,0 +1,168 @@
+# Lumine-Client macOS + World of Warcraft — durable plan
+
+Status: in progress (started 2026-12-15)
+Fork: `bunnyfu/Lumine-Client` (upstream `LumineResearch/Lumine2`), cloned at
+`~/Developer/Radeon/Lumine-Client`.
+Target server: the Radeon-based Lumine inference server, separate lane at
+`~/Developer/Radeon/Lumine`, reached through the stock Lumine2 HTTP API
+(`/health`, `/v1/chat/completions`, `/reset`) via `MODEL_API_URL` /
+`--model-api-url`. The Mac never runs the server.
+
+## Goal
+
+Fork the Lumine 2 **game client** (`client/`) to run natively on macOS and
+control a native macOS **World of Warcraft** window: screen capture at 5 Hz,
+keyboard/mouse input at 30 Hz, focus tracking, safety stops, and prompt/config
+for WoW. Everything platform-neutral (model client, action protocol, run loop,
+continuity, logging, config) stays untouched.
+
+## Hard constraints / decisions
+
+- macOS 27.2.1 arm64 (M3 Max), Python 3.11.9 venv at `client/.venv`.
+- Main display 3440x1440 (primary), second display 1440x2560 rotated.
+- WoW install (verified 2026-12-15): the active, updated client is **Classic
+  Era** (`wowf`, version 1.60.1.71427) in
+  `_forever_/World of Warcraft.app/Contents/MacOS/World of Warcraft` (120 MB,
+  running with `-launcherlogin -uid wowf`). Retail `_retail_` is a stale 204 MB
+  remnant with no MacOS binary; `Data/wowf` + `Data/data` hold the Classic Era
+  data. Process name reported by ps/psutil is `World of Warcraft` (ps comm is
+  truncated to `World of Warcra`). WoW creates 30px-tall layer-0 helper windows
+  plus a layer-3 64px window; `find_game_windows`/`foreground_window` filter
+  normal windows to >= 64x64 and prefer on-screen windows.
+- Input = Quartz `CGEventPost` at the HID tap (requires Accessibility TCC).
+  Relative mouse = absolute posted mouse/drag events with
+  `kCGMouseEventDeltaX/Y` set; games reading raw HID or pointer-locked mouse
+  look are the main fidelity risk (validate with WoW right-click mouselook).
+- Capture = ScreenCaptureKit via PyObjC (`pyobjc-framework-ScreenCaptureKit`),
+  monitor capture + crop to focused window using `CGWindowListCopyWindowInfo`
+  bounds, scaled from points to capture pixels. Requires Screen Recording TCC.
+- Stop hotkey = poll `CGEventSourceKeyState` for Ctrl (L/R) + F12 (no
+  Input Monitoring event tap needed). Ctrl+C always works.
+- `CAPTURE_BEFORE_COUNTDOWN = True` so permission failures/consent happen
+  before the countdown, like Linux.
+- No new package name fork churn; stay `lumine2-client` so upstream merges
+  are clean. New files are additive: `env/macos_*.py`, `tests/test_macos.py`,
+  `client/docs/MACOS.md`, `client/install_macos.sh`, prompt/config entries.
+- Secrets/credentials/permissions are user-granted in System Settings; the
+  client prints precise instructions and exits cleanly when missing.
+
+## Backend contract (what `game_env.py`/`stop_hotkey.py` require)
+
+`env/macos_desktop.py` exports:
+- `CAPTURE_BEFORE_COUNTDOWN = True`
+- `open_input()`, `close_input()`, `close_display()`
+- `start_capture(monitor_index, *, store_frame, capture_failed, capture_closed,
+  stop_event)` -> control with `.stop()`; must deliver raw frames to
+  `store_frame(frame, captured_monotonic=...)`; BGRA or BGR ndarray uint8.
+- `foreground_window() -> window_id|None`
+- `foreground_game_window() -> (window_id, pid)` (adopt foreground; may be
+  `(None, None)` with app identity)
+- `window_exists(window_id)`, `window_title(window_id)`,
+  `activate_window(window_id) -> error|None`
+- `find_game_windows(process_name) -> [(pid, window_id)]`
+- `capslock_on() -> bool`
+- `stop_chord_reader() -> (pressed_fn, close_fn)`
+- optional hooks probed with `getattr`: `center_pointer(window)`,
+  `confine_pointer(window)`, `pointer_confinement(window)` context manager,
+  `crop_frame_to_window(frame, window)` (new generic hook used by
+  `game_env._crop_frame_to_window`).
+
+`env/macos_input.py` exports (names match Linux/Windows):
+- `KEYBOARD_MAPPING` (keys = same set as `windows_input.KEYBOARD_MAPPING`,
+  values = macOS virtual key codes)
+- `MOUSE_BUTTONS = {"left", "middle", "right"}`
+- `set_key(key, pressed)`, `set_mouse_button(button, pressed)`,
+  `move_mouse(dx, dy)`, `scroll(clicks)` -> truthy on success, False on
+  rejected unknown key / failure.
+
+`env/__init__.py`: add `sys.platform == "darwin"` branch returning
+`(macos_desktop, macos_input)`; error message mentions Windows, Linux, macOS.
+
+Shared edits allowed:
+- `game_env.py`: dispatch window crop through optional `desktop.crop_frame_to_window`
+  hook, keep Windows code unchanged; mac crop gate.
+- `cli.py`: enable `crop_to_window` on darwin; update `--window-id` help.
+- `pyproject.toml`: darwin-only PyObjC deps; mac classifier.
+- `config.json`: `wow_en` entry with `process_name`.
+- `prompts/games/wow_en.txt`: WoW controls/mechanics prompt (English mode
+  endings from `modes/*.en.txt` will be appended).
+- `mouse_guard.py`: add macOS branch (CGEventSource HID idle / synthetic-event
+  filtering) or keep documented no-op until validated.
+
+## Milestones
+
+M0 — Fork/clone/plan (done)
+- [x] GitHub fork `bunnyfu/Lumine-Client`, clone, add `upstream`.
+- [x] `PLAN.md` committed to fork.
+
+M1 — macOS input backend (done, unit + live verified)
+- [x] `macos_input.py`: full keycode table matching Windows key names, modifier
+  flags tracking, CGEvent keyboard/mouse/scroll posting, relative move with
+  deltas + tracked position/clamping, permission preflight.
+- [x] Unit tests for key table symmetry with Windows, event construction via
+  injected fake Quartz layer (no TCC needed).
+- Live proof: own AppKit KeyView received a/0 and shift+b/11 with shift flag;
+  move_mouse(10,10) moved pointer exactly and restored.
+
+M2 — macOS desktop: windows, focus, capture, crop (done, live verified)
+- [x] Window enumeration via CGWindowList (id, pid, layer, bounds, title),
+  foreground window, find by process (psutil + CGWindow pid), activate via
+  NSRunningApplication, exists/title, Caps Lock, pointer center/confine.
+  Small helper windows (<64px) filtered; works for WoW Classic Era (pid 53120,
+  window 2233).
+- [x] Capture via `SCScreenshotManager` polled at 10 Hz (BGRA CGImage, ~25 ms
+  per grab; simpler than SCStream delegate/runloop), first-frame wait, error
+  path, stop, geometry for crop.
+- [x] `crop_frame_to_window` hook in game_env + darwin bounds/scale mapping.
+- [x] Live smoke: 5 frames in 0.5 s, 3440x1440 BGRA, crop to Terminal 3388x1395
+  and WoW window bounds 1720x748; `_active_geometry` cleared on stop.
+  Note: monitor capture includes whatever window is in front; client focuses
+  the game before observations, so overlap only matters during setup.
+
+M3 — safety + integration (done)
+- [x] `stop_chord_reader` via CGEventSourceKeyState Ctrl+F12; `capslock_on`.
+- [x] `env/__init__.py` darwin branch.
+- [x] `mouse_guard` macOS: `--user-mouse-pause-ms` currently no-op on macOS;
+  documented in docs/MACOS.md (optional future work).
+- [x] `client/install_macos.sh` (uv venv, editable install, TCC checks and
+  exact System Settings instructions), `client/docs/MACOS.md`, README links.
+
+M4 — World of Warcraft support (started; prompt needs live tuning)
+- [x] `prompts/games/wow_en.txt` + config `wow_en` (`process_name`).
+- [x] Confirmed game process/window discovery on running WoW (Classic Era
+  `_forever_`; retail not installed).
+- [ ] Key mapping review for Classic Era defaults (A/D strafe vs turn, Interact
+  F binding) and live tuning with the model.
+
+M5 — Verification (partial)
+- [x] `python -m unittest discover -s tests`: 180 tests OK on macOS (86
+  platform skips); `tests/test_macos.py` covers key table, input, desktop,
+  geometry, capture loop, crop hook.
+- [ ] Live capture frame of WoW content with game focused (window discovery,
+  bounds and crop geometry verified; content capture blocked by terminal being
+  in front during probe).
+- [ ] Live input smoke in WoW: move, camera turn, ability key, mouse click,
+  scroll, focus loss pause/release, Ctrl+F12 stop.
+- [ ] End-to-end against Radeon Lumine server when that lane is ready
+  (`MODEL_API_URL`, `/health`, one action round, `--max-steps 1`).
+
+## Verification commands
+
+- Unit tests: `cd client && .venv/bin/python -m unittest discover -s tests -v`
+- macOS-only tests: `.venv/bin/python -m unittest tests.test_macos -v`
+- Smoke: `.venv/bin/python scripts/macos_smoke.py` (temporary, delete after)
+- Live: `.venv/bin/python run.py --game wow_en --process-name "World of Warcraft" --max-steps 1 ...`
+
+## Open questions / risks
+
+- ScreenCaptureKit PyObjC method names and async completion handling — verify
+  against installed framework before writing.
+- TCC permission state for the terminal/venv process; permission grant may
+  require restarting the process.
+- WoW may ignore synthetic relative mouse deltas under pointer capture; if so
+  test `CGAssociateMouseAndMouseCursorPosition(False)` mode or alternative
+  (event tap injection / IOHID user device) before changing the approach.
+- WoW on macOS Retina/scaling: capture is physical pixels; window bounds are
+  points — crop must use the recorded scale factor and display bounds.
+- Radeon Lumine server must match the client's expected `/health` schema and
+  chat-completions action protocol; track in server lane.

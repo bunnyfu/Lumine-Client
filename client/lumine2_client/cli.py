@@ -27,8 +27,8 @@ def parse_args(argv=None):
                              "overrides games.<game>.process_name in config.json")
     target.add_argument("--window-id", type=window_id,
                         help="Handle of the open game window to focus and control: an HWND on Windows, "
-                             "an X11 window id on Linux (decimal or 0x hex); process_name in "
-                             "config.json is ignored")
+                             "an X11 window id on Linux, a CGWindowID on macOS (decimal or 0x hex); "
+                             "process_name in config.json is ignored")
     parser.add_argument("--game", help="Prompt name in prompts/games/; omit to choose interactively")
     parser.add_argument("--start-delay", type=float, default=5,
                         help="Seconds before focusing/controlling the game (default: %(default)s)")
@@ -191,8 +191,8 @@ def run_evaluation(run_loop, argv=None):
     from lumine2_client.model.inference import set_target_frame_size
     resolved_size = set_target_frame_size(args.frame_size)
     size_label = f"{resolved_size[0]}x{resolved_size[1]}" if resolved_size else "auto (capped at 1920x1080)"
-    # Window cropping is implemented for Windows only; Linux captures the monitor.
-    crop_to_window = not args.no_crop_window and sys.platform == "win32"
+    # Window cropping is implemented for Windows and macOS; Linux captures the monitor.
+    crop_to_window = not args.no_crop_window and sys.platform in ("win32", "darwin")
     print(f"Capture: {'game window crop' if crop_to_window else 'full monitor'} -> model input {size_label}", flush=True)
     save_path = args.execution_data_path or Path(
         f"execution_data/general_game_async_{datetime.now():%Y%m%d_%H%M%S_%f}.jsonl"
