@@ -127,22 +127,31 @@ M3 — safety + integration (done)
 - [x] `client/install_macos.sh` (uv venv, editable install, TCC checks and
   exact System Settings instructions), `client/docs/MACOS.md`, README links.
 
-M4 — World of Warcraft support (started; prompt needs live tuning)
-- [x] `prompts/games/wow_en.txt` + config `wow_en` (`process_name`).
+M4 — World of Warcraft support (prompt tuned to actual bindings)
+- [x] `prompts/games/wow_en.txt` + config `wow_en` (`process_name`); Classic
+  Era wording.
 - [x] Confirmed game process/window discovery on running WoW (Classic Era
   `_forever_`; retail not installed).
-- [ ] Key mapping review for Classic Era defaults (A/D strafe vs turn, Interact
-  F binding) and live tuning with the model.
+- [x] Read `_forever_/WTF/Account/SLAVIAN17/bindings-cache.wtf` and updated the
+  prompt: Q/E/R/F/V/C/X/Z/` are abilities (not strafe/interact/menus); I is
+  character panel; T is Reply; MB is autorun; One-Four are action bar slots,
+  Five-Zero unbound; Shift variants listed. Loot/talk remains RB.
 
-M5 — Verification (partial)
+M5 — Verification
 - [x] `python -m unittest discover -s tests`: 180 tests OK on macOS (86
   platform skips); `tests/test_macos.py` covers key table, input, desktop,
   geometry, capture loop, crop hook.
-- [ ] Live capture frame of WoW content with game focused (window discovery,
-  bounds and crop geometry verified; content capture blocked by terminal being
-  in front during probe).
-- [ ] Live input smoke in WoW: move, camera turn, ability key, mouse click,
-  scroll, focus loss pause/release, Ctrl+F12 stop.
+- [x] Live capture frame of WoW content with game focused: cropped 1720x748
+  BGRA frames of Classic Era in Stormwind auction house, observation age
+  15-101 ms; visual diffs for movement, mouselook and keys.
+- [x] Live input smoke in WoW (2026-12-15): W/S movement, RB mouselook + and -,
+  Space jump, scroll +6/-6, LMB click (selected nearby player), key 1 (WoW
+  showed "You cannot attack that target."), focus loss/release/restore via
+  Terminal activation (paused, released W, restored WoW, re-pressed W,
+  released cleanly), `close()` released all keys/buttons. WoW window is
+  currently windowed 1720x748 at (771,39) on the primary display.
+- [ ] Live Ctrl+F12 physical stop test (requires pressing the key during a
+  run; reader uses CGEventSourceKeyState).
 - [ ] End-to-end against Radeon Lumine server when that lane is ready
   (`MODEL_API_URL`, `/health`, one action round, `--max-steps 1`).
 

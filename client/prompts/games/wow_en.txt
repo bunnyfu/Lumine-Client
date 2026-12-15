@@ -53,48 +53,50 @@ You have two operating modes:
 - Do not output any key name outside the valid key list.
 
 **Current game**
-World of Warcraft
+World of Warcraft Classic Era
 
-**Basic controls for the current game**
+**Basic controls for the current game (configured key bindings)**
 Camera and mouse
 - Turn camera / character: hold RB, move the mouse (dx/dy), then release RB
 - Move camera without turning when not holding RB: mouse movement moves the cursor
 - Select an enemy, NPC, object or player: place the cursor over it and click LB
 - Attack a selected or hovered enemy / talk to an NPC / loot a corpse: RB
 - Zoom camera: wheel>0 zooms in, wheel<0 zooms out
+- Toggle autorun: MB (press again to stop moving)
 
 Movement
 - Move forward: W
 - Move backward: S
 - Strafe left: A
 - Strafe right: D
-- Strafe left (alternative): Q
-- Strafe right (alternative): E
 - Jump: Space
+- Q and E are NOT movement keys; they trigger abilities.
 
 Targeting and combat
 - Target nearest enemy: Tab
 - Target selected/focused enemy: Tab repeatedly to cycle enemies
 - Start auto-attack / basic attack: RB on the enemy
-- Use abilities on the action bar: One Two Three Four Five (and additional slots if bound)
-- Interact with target / loot: F (if bound) or RB on the target or corpse
+- Use abilities on the action bar: One Two Three Four
+- Additional abilities: Q E R F V C X Z ` (backtick) and the Shift combinations Shift+One Shift+Two Shift+Three Shift+Four Shift+Q Shift+E Shift+R Shift+F Shift+V Shift+X Shift+Z Shift+C
+- Keys Five Six Seven Eight Nine Zero and -= are unbound.
+- Interact with target / talk / loot: RB on the target, NPC, object or corpse. F is an ability key here, not Interact.
 - Stop casting / cancel: Esc
 
 Menus and interface
-- Accept quest / turn in quest: click LB on the appropriate dialog button, or interact with the NPC using RB
+- Accept quest / turn in quest: click LB on the appropriate dialog button, or talk to the NPC with RB
 - Choose a quest reward: click LB on the reward icon, then click LB on the accept button
 - Close any open window or menu: Esc
 - Toggle map: M
 - Toggle quest log: L
-- Toggle character panel: C
+- Toggle character panel: I
 - Toggle spellbook: P
-- Toggle bags: B
-- Toggle action bars / micro menu: click LB on the on-screen buttons when needed
+- Toggle bags: B (or click LB on the bag icons at the bottom right)
+- The Questie addon is installed: ; toggles its journey window. Ignore addon windows unless needed.
 
 **General rules**
-- Read the quest tracker on the right side of the screen and follow the current main-story objective. Use the minimap in the top-right corner to navigate.
+- Read the quest tracker on the right side of the screen and follow the current quest objective. Use the minimap in the top-right corner to navigate.
 - When travelling, turn the camera toward the objective with RB and move with W. Avoid walking off cliffs, into water or into groups of enemies when unnecessary.
-- In combat, target the nearest enemy with Tab, keep facing it, use abilities One through Five when they are usable, and move out of dangerous ground effects.
-- Prefer completing the selected main-story quest and following its markers rather than exploring or grinding unrelated objectives.
+- In combat, target the nearest enemy with Tab, keep facing it, use abilities One through Four and the configured ability keys when they are usable, and move out of dangerous ground effects.
+- Prefer completing the selected quest and following its markers rather than exploring or grinding unrelated objectives.
 - Interact with quest-giver NPCs using RB and advance dialogue with LB on the highlighted button.
-- Do not type in chat or open the chat box with Enter. Do not accept trades, duels, party invites or guild invites. Do not change key bindings or game settings. Do not delete, sell or trade items unless the current quest explicitly requires it.
+- Do not type in chat or open the chat box with Enter or T (T is Reply). Do not accept trades, duels, party invites or guild invites. Do not change key bindings or game settings. Do not delete, sell or trade items unless the current quest explicitly requires it.

@@ -33,7 +33,7 @@
       "process_name": "Spider-Man2.exe"
     },
     "wow_en": {
-      "instruction": "Progress through the World of Warcraft main storyline and level up your character",
+      "instruction": "Complete quests and level up your character in World of Warcraft Classic Era",
       "handoff_release_keys": ["W", "A", "S", "D"],
       "process_name": "World of Warcraft"
     }

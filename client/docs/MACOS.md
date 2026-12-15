@@ -51,7 +51,7 @@ export MODEL_API_URL="http://<server-address>:8000/v1/chat/completions"
 ## World of Warcraft notes
 
 - Recommended display mode: windowed fullscreen (borderless) at the display's native resolution, 100% display scaling. The capture is cropped to the game window, so the client terminal should not overlap it on the captured monitor during a run (or use `--no-crop-window` and keep other windows off the monitor).
-- The bundled prompt `prompts/games/wow_en.txt` and the `wow_en` entry in `config.json` assume common WoW default bindings (WASD movement, right mouse button + mouse to turn the camera, Tab nearest enemy, 1-5 action bar, LB/RB/MB clicks, F interact if bound). If your character uses different bindings, update the prompt or the in-game Key Bindings so they match.
+- The bundled prompt `prompts/games/wow_en.txt` and the `wow_en` entry in `config.json` are tuned to the Classic Era bindings in `_forever_/WTF/Account/SLAVIAN17/bindings-cache.wtf`: WASD movement, Space jump, right mouse button + mouse to turn the camera, Tab nearest enemy, action bar on 1-4, and abilities rebound to Q/E/R/F/V/C/X/Z/` plus Shift variants; loot/talk is right-click and I opens the character panel. If your bindings change, update the prompt to match.
 - Mouse look (holding the right mouse button and moving the mouse) is sent as relative deltas on Quartz mouse/drag events. If the game ignores synthetic movement in a particular mouse-capture mode, the fallback is to adjust pointer mode or keybind camera turning (e.g. keyboard turn keys).
 
 ## Known limits
