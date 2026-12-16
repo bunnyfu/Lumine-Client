@@ -50,6 +50,9 @@ def _open_timer():
     return kernel, handle
 
 
+MACOS_WAIT_SPIN_SECONDS = 0.005
+
+
 class ActionTimer:
     """Event.wait-compatible, single-waiter timer owned by the environment.
 
@@ -79,6 +82,17 @@ class ActionTimer:
             if stop_event.is_set() or seconds <= 0:
                 return stop_event.is_set()
             if self._handle is None:
+                if sys.platform == "darwin":
+                    # macOS timer wakeups oversleep by ~3 ms; sleep to just
+                    # before the deadline and spin the remainder so a 33 ms
+                    # slice stays on its batch clock.
+                    deadline = time.monotonic() + seconds
+                    coarse = seconds - MACOS_WAIT_SPIN_SECONDS
+                    if coarse > 0 and stop_event.wait(coarse):
+                        return True
+                    while not stop_event.is_set() and time.monotonic() < deadline:
+                        pass
+                    return stop_event.is_set()
                 return stop_event.wait(seconds)
             # Negative relative due time, in 100ns units; one-shot timer.
             due = ctypes.c_longlong(-max(1, math.ceil(seconds * 10_000_000)))
@@ -370,12 +384,28 @@ class GeneralGameEnv(gym.Env):
         else:
             print(f"Attached to {self.process_name} (PID {self.game_pid})", flush=True)
 
+    def _window_focus_state(self):
+        """Return 'focused', 'unfocused' or 'missing' for the game window.
+
+        A backend may provide window_focus_state() as a fast path; otherwise
+        window_exists() and foreground_window() answer it.
+        """
+        if not self.game_hwnd:
+            return "missing"
+        state = getattr(desktop, "window_focus_state", None)
+        if state is not None:
+            return state(self.game_hwnd)
+        if not desktop.window_exists(self.game_hwnd):
+            return "missing"
+        return "focused" if desktop.foreground_window() == self.game_hwnd else "unfocused"
+
     def refocus_game_window(self):
         self._check_stop()
         if self.game_hwnd:
-            if not desktop.window_exists(self.game_hwnd):
+            state = self._window_focus_state()
+            if state == "missing":
                 raise RuntimeError("The selected game window has closed")
-            if desktop.foreground_window() != self.game_hwnd:
+            if state != "focused":
                 # The desktop may deny activation even for a valid window.
                 focus_error = desktop.activate_window(self.game_hwnd)
                 # Activation of another thread's window is asynchronous. Do not
@@ -400,9 +430,10 @@ class GeneralGameEnv(gym.Env):
         """Allow ten seconds to switch back, with held inputs released."""
         self._check_stop()
         if self.game_hwnd:
-            if not desktop.window_exists(self.game_hwnd):
+            state = self._window_focus_state()
+            if state == "missing":
                 raise RuntimeError("The selected game window has closed")
-            if desktop.foreground_window() != self.game_hwnd:
+            if state != "focused":
                 held_keys = self.active_keys.copy()
                 started = time.monotonic()
                 while True:
@@ -415,8 +446,7 @@ class GeneralGameEnv(gym.Env):
                     # resumes. Recheck each press in case focus is lost again.
                     for key in held_keys:
                         self._check_stop()
-                        if (not desktop.window_exists(self.game_hwnd) or
-                                desktop.foreground_window() != self.game_hwnd):
+                        if self._window_focus_state() != "focused":
                             break
                         self.active_keys.add(key)
                         self._set_key(key, True)
@@ -431,9 +461,10 @@ class GeneralGameEnv(gym.Env):
         deadline = time.monotonic() + timeout
         while True:
             self._check_stop()
-            if not desktop.window_exists(self.game_hwnd):
+            state = self._window_focus_state()
+            if state == "missing":
                 raise RuntimeError("The selected game window has closed")
-            if desktop.foreground_window() == self.game_hwnd:
+            if state == "focused":
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -442,8 +473,12 @@ class GeneralGameEnv(gym.Env):
 
     def continuity_focus(self):
         """Identify the focused window without waiting or restoring any input."""
+        if self.game_hwnd:
+            if self._window_focus_state() == "focused":
+                return self.game_hwnd
+            return None
         hwnd = desktop.foreground_window()
-        return hwnd if hwnd and (not self.game_hwnd or hwnd == self.game_hwnd) else None
+        return hwnd if hwnd else None
 
     def continuity_observation(self, visual_feedback):
         """Read an immutable capture snapshot without refocusing or waiting."""
@@ -472,9 +507,17 @@ class GeneralGameEnv(gym.Env):
         """
         retain_inputs = False
         try:
+            # Slice deadlines follow the batch clock rather than each slice's
+            # completion. Per-check overhead and an overshooting sleep then
+            # shrink the next wait instead of accumulating over the batch
+            # (macOS timer wakeups oversleep ~3 ms). Attributes keep the
+            # _execute_one_step(action) signature used by subclasses/fakes.
+            self._slice_schedule = (time.monotonic(), getattr(self, "_focus_wait_seconds", 0.0))
+            self._slice_index = 0
             self._assert_game_focus()
             self._executing_realtime = True
-            for slice_action in action:
+            for index, slice_action in enumerate(action):
+                self._slice_index = index
                 self._execute_one_step(slice_action)
                 if on_slice is not None:
                     on_slice(slice_action)
@@ -485,6 +528,7 @@ class GeneralGameEnv(gym.Env):
             else:
                 retain_inputs = bool(keep_inputs())
         finally:
+            self._slice_schedule = None
             self._executing_realtime = False
             if not retain_inputs:
                 self._execute_no_op_action()
@@ -517,6 +561,8 @@ class GeneralGameEnv(gym.Env):
         return nullcontext()
 
     def _execute_one_step(self, action):
+        started = time.monotonic()
+        focus_wait_before = getattr(self, "_focus_wait_seconds", 0.0)
         self._check_realtime_input()
         self._confine_pointer()
         mouse, keys = action
@@ -524,8 +570,6 @@ class GeneralGameEnv(gym.Env):
                                    for value in mouse) or
                 abs(mouse[0]) > 10_000 or abs(mouse[1]) > 10_000 or abs(mouse[2]) > 120):
             raise ValueError("Action mouse values must be bounded integers: dx/dy <= 10000, wheel <= 120")
-        started = time.monotonic()
-        focus_wait_before = self._focus_wait_seconds
         desired = {key if key in MOUSE_BUTTON_MAPPING else key.lower() for key in keys}
         # Reserve the stop chord for the operator.
         if desired & {"ctrl", "ctrlleft", "ctrlright"}:
@@ -553,8 +597,18 @@ class GeneralGameEnv(gym.Env):
                 raise RuntimeError("Input mouse wheel failed")
         # Each slice gets its own duration. Scheduler lateness must not abort
         # the batch or squeeze its remaining slices into an expired deadline.
-        deadline = (started + self.action_duration
-                    + self._focus_wait_seconds - focus_wait_before)
+        # Inside a batch the deadline is absolute so a late wakeup is absorbed
+        # by the following slice instead of extending the batch.
+        focus_wait_now = getattr(self, "_focus_wait_seconds", 0.0)
+        schedule = getattr(self, "_slice_schedule", None)
+        if schedule is not None:
+            batch_started, focus_wait_start = schedule
+            index = getattr(self, "_slice_index", 0)
+            deadline = (batch_started + (index + 1) * self.action_duration
+                        + focus_wait_now - focus_wait_start)
+        else:
+            deadline = (started + self.action_duration
+                        + focus_wait_now - focus_wait_before)
         self._wait(deadline - time.monotonic())
 
     def _release_keys(self, keys):

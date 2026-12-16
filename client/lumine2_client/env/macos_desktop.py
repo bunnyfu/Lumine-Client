@@ -77,12 +77,21 @@ def _bounds_tuple(info, q):
 
 
 def _window_record(window, on_screen_only=False):
+    """Return one window's info with a single-window query.
+
+    Window-list queries scan every window on the system (100-250 entries, ~11
+    ms here); the IncludingWindow option returns just the requested window in
+    ~0.15 ms, which matters because focus and pointer checks run per slice.
+    """
     q = _quartz()
     try:
         wanted = int(window)
     except (TypeError, ValueError):
         return None
-    for info in _window_infos(on_screen_only):
+    options = q.kCGWindowListOptionIncludingWindow
+    infos = q.CGWindowListCopyWindowInfo(options, wanted) or ()
+    for info in infos:
+        info = dict(info)
         try:
             if int(info.get(q.kCGWindowNumber, -1)) == wanted:
                 return info
@@ -120,21 +129,53 @@ def _normal_window(info, q):
 def foreground_window():
     """Window number of the frontmost normal application window."""
     q = _quartz()
-    for info in _window_infos(True):
-        normal = _normal_window(info, q)
-        if normal is not None:
-            return normal[0]
+    infos = q.CGWindowListCopyWindowInfo(
+        q.kCGWindowListOptionOnScreenOnly | q.kCGWindowListExcludeDesktopElements,
+        q.kCGNullWindowID) or ()
+    for info in infos:
+        try:
+            if int(info.get(q.kCGWindowLayer, 0)) != 0:
+                continue
+            if float(info.get(q.kCGWindowAlpha, 1.0)) <= 0:
+                continue
+            bounds = info.get(q.kCGWindowBounds)
+            if bounds is None:
+                continue
+            if (float(bounds["Width"]) < MIN_WINDOW_SIZE
+                    or float(bounds["Height"]) < MIN_WINDOW_SIZE):
+                continue
+            return int(info.get(q.kCGWindowNumber))
+        except (TypeError, ValueError, KeyError):
+            continue
     return None
 
 
 def foreground_game_window():
     """Adopt the focused window as the game; return (window, pid)."""
-    q = _quartz()
-    for info in _window_infos(True):
-        normal = _normal_window(info, q)
-        if normal is not None:
-            return normal[0], normal[1]
-    return None, None
+    number = foreground_window()
+    if number is None:
+        return None, None
+    info = _window_record(number, on_screen_only=False)
+    return number, (_owner_pid(info, _quartz()) if info is not None else None)
+
+
+def window_focus_state(window):
+    """Return 'focused', 'unfocused' or 'missing' from the real foreground window.
+
+    Comparing window ids matches game_env's focus contract. A focused check
+    needs only the on-screen window list; the slower single-window query runs
+    only when the game is not the foreground window (to tell a hidden window
+    from a closed one). NSWorkspace.frontmostApplication() was tried here and
+    rejected: in this session it kept reporting an old frontmost application
+    after Terminal was activated, while CGWindowList correctly showed Terminal.
+    """
+    try:
+        key = int(window)
+    except (TypeError, ValueError):
+        return "missing"
+    if foreground_window() == key:
+        return "focused"
+    return "unfocused" if _window_record(key, on_screen_only=False) is not None else "missing"
 
 
 def window_exists(window):

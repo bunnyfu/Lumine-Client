@@ -40,8 +40,9 @@ class FakePoint:
 
 
 class FakeQuartz:
-    kCGWindowListOptionOnScreenOnly = 1
     kCGWindowListOptionAll = 0
+    kCGWindowListOptionOnScreenOnly = 1
+    kCGWindowListOptionIncludingWindow = 8
     kCGWindowListExcludeDesktopElements = 16
     kCGNullWindowID = 0
     kCGWindowNumber = "kCGWindowNumber"
@@ -51,6 +52,7 @@ class FakeQuartz:
     kCGWindowLayer = "kCGWindowLayer"
     kCGWindowBounds = "kCGWindowBounds"
     kCGWindowAlpha = "kCGWindowAlpha"
+    kCGWindowIsOnscreen = "kCGWindowIsOnscreen"
 
     kCGEventLeftMouseDown = 1
     kCGEventLeftMouseUp = 2
@@ -86,15 +88,21 @@ class FakeQuartz:
         self.requested_screen = False
         self.source_flags = 0
         self.key_state = {}
+        self.window_queries = []
 
     def set_windows(self, windows, all_windows=None):
         self.windows_on_screen = list(windows)
         self.windows_all = list(windows if all_windows is None else all_windows)
 
     def CGWindowListCopyWindowInfo(self, options, window_id):
+        self.window_queries.append((options, window_id))
+        if options & self.kCGWindowListOptionIncludingWindow:
+            return [win for win in self.windows_all
+                    if int(win.get(self.kCGWindowNumber, -1)) == int(window_id)]
         if options & self.kCGWindowListOptionOnScreenOnly:
             return self.windows_on_screen
         return self.windows_all
+
 
     def CGGetActiveDisplayList(self, count, arrays, actual):
         return 0, tuple(self.displays), len(self.displays)
@@ -309,6 +317,18 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(macos_desktop.window_bounds(42), (0.0, 0.0, 3440.0, 1440.0))
         self.assertEqual(macos_desktop.window_title(99), "")
 
+    def test_window_lookups_use_the_single_window_query(self):
+        self.q.set_windows([_window(42, 200, "World of Warcraft")])
+        self.q.window_queries.clear()
+        for _ in range(4):
+            macos_desktop.window_exists(42)
+            macos_desktop.window_bounds(42)
+            macos_desktop.window_title(42)
+        self.assertTrue(self.q.window_queries)
+        for options, window_id in self.q.window_queries:
+            self.assertTrue(options & self.q.kCGWindowListOptionIncludingWindow)
+            self.assertEqual(window_id, 42)
+
     def test_process_matching_handles_mac_truncation_and_cmdline(self):
         match = macos_desktop._process_matches
         self.assertTrue(match("World of Warcraft", ["/Applications/World of Warcraft.app/x"], "world of warcraft"))
@@ -360,6 +380,33 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(macos_desktop.center_pointer(42))
         self.assertEqual(self.q.pointer, (1719.5, 719.5))
         self.assertFalse(macos_desktop.confine_pointer(42))  # already inside
+
+    def test_window_focus_state_uses_the_foreground_window(self):
+        self.q.set_windows([
+            _window(42, 200, "World of Warcraft"),
+            _window(43, 300, "Terminal"),
+        ])
+        self.q.window_queries.clear()
+        self.assertEqual(macos_desktop.window_focus_state(42), "focused")
+        # The focused path needs only the on-screen list, never a single-window query.
+        self.assertEqual(len(self.q.window_queries), 1)
+        self.assertFalse(self.q.window_queries[0][0] & self.q.kCGWindowListOptionIncludingWindow)
+        self.assertEqual(macos_desktop.window_focus_state(43), "unfocused")
+        self.assertEqual(macos_desktop.window_focus_state(99), "missing")
+
+    def test_window_focus_state_reports_hidden_versus_closed_window(self):
+        game = _window(42, 200, "World of Warcraft")
+        terminal = _window(43, 300, "Terminal")
+        self.q.set_windows([terminal], all_windows=[terminal, game])
+        self.assertEqual(macos_desktop.window_focus_state(42), "unfocused")
+        self.q.set_windows([terminal], all_windows=[terminal])
+        self.assertEqual(macos_desktop.window_focus_state(42), "missing")
+
+    def test_foreground_window_skips_tiny_wow_helper_windows(self):
+        helper = _window(2228, 200, "Wow", bounds=(0, 0, 1920, 30))
+        main = _window(4148, 200, "World of Warcraft", bounds=(44, 31, 1869, 811))
+        self.q.set_windows([helper, main])
+        self.assertEqual(macos_desktop.foreground_window(), 4148)
 
     def test_stop_chord_and_capslock_state(self):
         pressed, close = macos_desktop.stop_chord_reader()
@@ -478,6 +525,26 @@ class CaptureLoopTests(unittest.TestCase):
 
 @unittest.skipUnless(MACOS, "macOS backend")
 class CropHookTests(unittest.TestCase):
+    def test_game_env_focus_hook_avoids_window_list_scan(self):
+        from lumine2_client.env import game_env
+
+        class Desktop:
+            def window_focus_state(self, window):
+                return "focused" if window == 42 else "missing"
+
+            def window_exists(self, window):
+                raise AssertionError("window_exists must not be called with the hook")
+
+            def foreground_window(self):
+                raise AssertionError("foreground_window must not be called with the hook")
+
+        env = object.__new__(game_env.GeneralGameEnv)
+        env.game_hwnd = 42
+        with patch.object(game_env, "desktop", Desktop()):
+            self.assertEqual(env._window_focus_state(), "focused")
+            env.game_hwnd = 43
+            self.assertEqual(env._window_focus_state(), "missing")
+
     def test_game_env_uses_desktop_crop_hook(self):
         from lumine2_client.env import game_env
 

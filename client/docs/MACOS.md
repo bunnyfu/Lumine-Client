@@ -59,4 +59,5 @@ export MODEL_API_URL="http://<server-address>:8000/v1/chat/completions"
 - `--user-mouse-pause-ms` is currently Windows-only (no physical-user mouse guard on macOS yet); the option is accepted and does nothing on macOS.
 - There is no `ClipCursor` equivalent; pointer confinement warps the cursor back inside the game window before/after model moves, which is sufficient when the game window covers its monitor.
 - macOS has no Apps/PrintScreen/ScrollLock/Pause keys; those protocol names map to Contextual Menu/F13/F14/F15.
-- Screen capture reads BGRA frames and crops in Python; at 10 Hz on a 3440x1440 display this is fine on Apple Silicon.
+- Screen capture reads BGRA frames and crops in Python; at 10 Hz on a 3440x1440 or Retina 2x display this is fine on Apple Silicon. Window crop geometry converts point bounds to capture pixels using the display backing scale (verified at 1x and 2x).
+- macOS timer wakeups oversleep by ~3 ms; the real-time action timer sleeps to 5 ms before each slice deadline and spins the remainder so six-slice batches land at ~200 ms instead of drifting to ~220 ms. macOS focus checks use a single-window `CGWindowListOptionIncludingWindow` query plus the on-screen window list instead of scanning every window; `NSWorkspace.frontmostApplication()` is not used for focus because it can stay stale after programmatic activation.

@@ -155,6 +155,56 @@ M5 — Verification
 - [ ] End-to-end against Radeon Lumine server when that lane is ready
   (`MODEL_API_URL`, `/health`, one action round, `--max-steps 1`).
 
+## Action timing tuning (2026-12-16)
+
+Symptom: first server run logged `action_slices_duration_ms` 1.18-1.59 s for a
+200 ms six-slice batch. Profiling on the WoW desktop found four compounding
+costs, all in the macOS client path:
+
+1. `window_exists` / `window_title` / `window_bounds` used
+   CGWindowListCopyWindowInfo(OptionAll) over every window (~200 entries,
+   11-15 ms each, 2-50 ms under WindowServer load). Focus and pointer
+   confinement call these several times per 33 ms slice.
+2. `foreground_window()` built Python dicts for every on-screen window and
+   converted every bounds dictionary; measured p50 4.8 ms / p90 12.5 ms.
+3. `_execute_one_step` started its slice clock after focus/confine checks, so
+   per-slice overhead sat outside the slice budget, and each slice waited its
+   own full duration, so wakeup oversleep accumulated over the batch.
+4. macOS `threading.Event.wait` / `time.sleep` / `mach_wait_until` oversleep
+   by ~3 ms; six independent waits add ~18-20 ms.
+
+Fixes:
+- `_window_record` uses CGWindowListOptionIncludingWindow for one window
+  (~0.16-0.45 ms, p99 ~5 ms under load).
+- `foreground_window()` reads the on-screen NSDictionary entries directly
+  (layer, alpha, bounds, number; no dict copies); ~0.29 ms p50.
+- `window_focus_state(window)` returns focused/unfocused/missing; focused path
+  uses the real foreground window id from CGWindowList and no single-window
+  query. NSWorkspace.frontmostApplication() was tried and rejected: it kept
+  reporting an old app after Terminal was activated via activate_window.
+- `game_env` uses a fast optional desktop `window_focus_state` hook (Windows/
+  Linux fallback unchanged) and schedules slice deadlines on the batch clock
+  via `_slice_schedule` attributes (keeps `_execute_one_step(action)` signature
+  for existing fakes/tests). Per-slice work and an overshooting wait are
+  absorbed by the next slice instead of extending the batch.
+- macOS `ActionTimer.wait` sleeps to 5 ms before the deadline and spins the
+  remainder, cutting wait(30 ms) from ~33.5 ms to 30.04 ms avg and keeping stop
+  event polling responsive.
+
+Verification after final edits:
+- `python -m unittest discover -s tests`: 185 tests OK (86 platform skips),
+  including the Windows timing stub simulation (200 ms / 0 overrun).
+- Live WoW (1920x1080 @2x Retina, display switched during session):
+  capture crop 3738x1622 BGRA (scale 2.0 mapping verified), observation age
+  9-20 ms.
+- Live real `GeneralGameEnv.step` through the full focus/capture path:
+  `action_slices_duration_ms` 200.02-200.55 ms noop (avg 200.11 ms), Shift
+  batch 200.06 ms (was 1.18-1.59 s).
+- Live focus loss: Terminal activation detected unfocused in 24 ms, held key
+  released, pause printed, WoW restore reactivated and re-pressed, then
+  released cleanly; `close()` leaves no held keys/buttons.
+- ActionTimer.wait(30 ms): avg 30.04 ms, min 30.01, max 30.39 ms.
+
 ## Verification commands
 
 - Unit tests: `cd client && .venv/bin/python -m unittest discover -s tests -v`
